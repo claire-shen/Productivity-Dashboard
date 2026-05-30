@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PostHog Engineering Impact — 90 Day Dashboard</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --card: #1a1d27;
+      --text: #e8eaef;
+      --muted: #9aa3b2;
+      --accent: #f54e00;
+      --border: #2d3348;
+      --highlight: #2a3148;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 1.25rem 1.5rem 3rem;
+      line-height: 1.5;
+    }
+    h1 { font-size: 1.5rem; margin: 0 0 0.25rem; }
+    h2 { font-size: 1.15rem; margin: 2rem 0 0.75rem; border-bottom: 1px solid var(--border); padding-bottom: 0.35rem; }
+    h3 { font-size: 1rem; margin: 0 0 0.5rem; color: var(--muted); font-weight: 600; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-bottom: 1rem; }
+    .banner {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      font-size: 0.85rem;
+      margin-bottom: 1.25rem;
+    }
+    .banner.warn { border-color: #b45309; background: #1c1510; }
+    .top5 { display: grid; gap: 1rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.1rem;
+    }
+    .card header {
+      display: flex;
+      align-items: baseline;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .rank { font-size: 1.4rem; font-weight: 700; color: var(--accent); min-width: 2rem; }
+    .login a { color: var(--text); font-weight: 600; font-size: 1.1rem; text-decoration: none; }
+    .login a:hover { color: var(--accent); }
+    .scores { font-size: 0.85rem; color: var(--muted); }
+    .scores strong { color: var(--text); }
+    ul.bullets { margin: 0.6rem 0 0; padding-left: 1.2rem; }
+    ul.bullets li { margin: 0.25rem 0; font-size: 0.9rem; }
+    .metric-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      margin-bottom: 1rem;
+    }
+    .metric-tab {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 0.45rem 0.7rem;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      cursor: pointer;
+      font-family: inherit;
+      line-height: 1.2;
+    }
+    .metric-tab:hover { color: var(--text); border-color: var(--muted); }
+    .metric-tab.active {
+      background: var(--highlight);
+      border-color: var(--accent);
+      color: var(--text);
+      font-weight: 600;
+    }
+    .metric-panel { display: none; }
+    .metric-panel.active { display: block; }
+    .metric-header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem; }
+    .metric-desc { font-size: 0.85rem; color: var(--muted); margin: 0 0 0.75rem; }
+    .filter-row { margin: 0.5rem 0; }
+    .filter-row input {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.4rem 0.6rem;
+      border-radius: 6px;
+      width: 220px;
+    }
+    .filter-row label { font-size: 0.85rem; color: var(--muted); margin-right: 0.5rem; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+    th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    tr.top5-row { background: var(--highlight); }
+    .methodology {
+      margin: 1.5rem 0 2rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .methodology details { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem 1rem; }
+    .methodology summary { cursor: pointer; font-weight: 600; color: var(--text); }
+    .hidden { display: none; }
+    #loading { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <h1>PostHog Engineering Impact</h1>
+  <p class="subtitle">Top contributors & reviewers · Last 90 days · Composite: 70% ship / 30% review</p>
+  <div id="coverage" class="banner"></div>
+  <p id="loading">Loading metrics…</p>
+
+  <section id="top5-section" class="hidden">
+    <h2>Top 5 most impactful engineers</h2>
+    <div id="top5" class="top5"></div>
+  </section>
+
+  <section class="methodology hidden" id="method-section">
+    <details>
+      <summary>Methodology &amp; how scores are calculated</summary>
+      <div id="method-body"></div>
+    </details>
+  </section>
+
+  <section id="metrics-section" class="hidden">
+    <h2>Leaderboards by metric (top 100)</h2>
+    <div id="metric-tabs" class="metric-tabs" role="tablist"></div>
+    <div id="metric-panels"></div>
+  </section>
+
+  <script>
+    const REVIEWER_METRICS = ['reviewer_value', 'review_responsiveness', 'review_diversity'];
+    const METRIC_ORDER = [
+      'pr_influence', 'cross_cutting', 'consistency', 'issue_resolution', 'test_coverage',
+      'reviewer_value', 'review_responsiveness', 'review_diversity'
+    ];
+    const TAB_LABELS = {
+      pr_influence: 'PR influence',
+      cross_cutting: 'Cross-cutting',
+      consistency: 'Consistency',
+      issue_resolution: 'Issues',
+      test_coverage: 'Tests',
+      reviewer_value: 'Review value',
+      review_responsiveness: 'Responsiveness',
+      review_diversity: 'Diversity'
+    };
+    let metricsData = null;
+    let activeMetricId = METRIC_ORDER[0];
+    const reviewerFilters = {};
+
+    function esc(s) {
+      const d = document.createElement('div');
+      d.textContent = s;
+      return d.innerHTML;
+    }
+
+    function renderTop5(data) {
+      const el = document.getElementById('top5');
+      el.innerHTML = data.top5.map(p => `
+        <article class="card">
+          <header>
+            <span class="rank">#${p.rank}</span>
+            <span class="login"><a href="${p.profile_url}" target="_blank" rel="noopener">@${esc(p.login)}</a></span>
+            <span class="scores">
+              Composite <strong>${p.composite_pct}</strong> ·
+              Ship <strong>${(p.contributor_sub * 100).toFixed(1)}</strong> ·
+              Review <strong>${(p.reviewer_sub * 100).toFixed(1)}</strong>
+            </span>
+          </header>
+          <ul class="bullets">${p.bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>
+        </article>
+      `).join('');
+    }
+
+    function renderTable(metricId, rows, filterLogin) {
+      const q = (filterLogin || '').trim().toLowerCase();
+      const filtered = q
+        ? rows.filter(r => r.login.toLowerCase().includes(q))
+        : rows;
+      return `
+        <table>
+          <thead>
+            <tr><th>#</th><th>Engineer</th><th>Raw</th><th>Score</th></tr>
+          </thead>
+          <tbody>
+            ${filtered.map(r => `
+              <tr class="${r.in_top5_composite ? 'top5-row' : ''}">
+                <td>${r.rank}</td>
+                <td><a href="${r.profile_url}" target="_blank" rel="noopener">${esc(r.login)}</a></td>
+                <td>${r.raw}</td>
+                <td>${r.normalized_pct}</td>
+              </tr>
+            `).join('') || '<tr><td colspan="4">No matches</td></tr>'}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function metricDesc(id) {
+      const base = 'Higher score is better after normalization across engineers with 3+ merged PRs (non-bot).';
+      if (id === 'cross_cutting') {
+        return 'Counts distinct whitelisted product directories (frontend, rust, products, …). Root files like package.json do not count. ' + base;
+      }
+      return base;
+    }
+
+    function renderMetricPanel(id, filterLogin) {
+      const labels = metricsData.methodology.metrics;
+      const rows = metricsData.leaderboards[id] || [];
+      const isReviewer = REVIEWER_METRICS.includes(id);
+      const filterHtml = isReviewer ? `
+        <div class="filter-row reviewer-filter">
+          <label for="reviewer-filter-input">Filter reviewer</label>
+          <input type="text" id="reviewer-filter-input" data-metric="${id}" placeholder="login…" value="${esc(filterLogin || '')}" />
+        </div>
+      ` : '';
+      return `
+        <div class="metric-header">
+          <h3>${esc(labels[id] || id)}</h3>
+        </div>
+        <p class="metric-desc">${metricDesc(id)}</p>
+        ${filterHtml}
+        <div class="table-wrap" data-table="${id}">${renderTable(id, rows, filterLogin)}</div>
+      `;
+    }
+
+    function selectMetricTab(id) {
+      const prevInput = document.getElementById('reviewer-filter-input');
+      if (prevInput) reviewerFilters[prevInput.dataset.metric] = prevInput.value;
+
+      activeMetricId = id;
+      document.querySelectorAll('.metric-tab').forEach(btn => {
+        const on = btn.dataset.metric === id;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      document.querySelectorAll('.metric-panel').forEach(panel => {
+        panel.classList.toggle('active', panel.dataset.metricId === id);
+      });
+      const panel = document.querySelector(`.metric-panel[data-metric-id="${id}"]`);
+      if (panel) {
+        panel.innerHTML = renderMetricPanel(id, reviewerFilters[id] || '');
+        bindReviewerFilter(panel, id);
+      }
+    }
+
+    function bindReviewerFilter(panel, id) {
+      const input = panel.querySelector('.reviewer-filter input');
+      if (!input) return;
+      input.addEventListener('input', () => {
+        reviewerFilters[id] = input.value;
+        const wrap = panel.querySelector(`[data-table="${id}"]`);
+        const rows = metricsData.leaderboards[id];
+        wrap.innerHTML = renderTable(id, rows, input.value);
+      });
+    }
+
+    function renderMetrics(data) {
+      metricsData = data;
+      const tabsEl = document.getElementById('metric-tabs');
+      tabsEl.innerHTML = METRIC_ORDER.map((id, i) => `
+        <button type="button" class="metric-tab${i === 0 ? ' active' : ''}" role="tab"
+          data-metric="${id}" aria-selected="${i === 0 ? 'true' : 'false'}"
+          aria-controls="panel-${id}" id="tab-${id}">
+          ${esc(TAB_LABELS[id] || id)}
+        </button>
+      `).join('');
+
+      const panels = document.getElementById('metric-panels');
+      panels.innerHTML = METRIC_ORDER.map((id, i) => `
+        <div class="metric-panel card${i === 0 ? ' active' : ''}" role="tabpanel"
+          id="panel-${id}" data-metric-id="${id}" aria-labelledby="tab-${id}">
+        </div>
+      `).join('');
+
+      tabsEl.querySelectorAll('.metric-tab').forEach(btn => {
+        btn.addEventListener('click', () => selectMetricTab(btn.dataset.metric));
+      });
+
+      selectMetricTab(activeMetricId);
+    }
+
+    function renderMethodology(data) {
+      const m = data.methodology;
+      document.getElementById('method-body').innerHTML = `
+        <p><strong>Window:</strong> ${esc(data.meta.window_start)} → ${esc(data.meta.window_end)} (${data.meta.window_days} days)</p>
+        <p><strong>Composite:</strong> ${m.composite_weights.contributor * 100}% contributor (${m.normalization}) + ${m.composite_weights.reviewer * 100}% reviewer.</p>
+        <p><strong>Cohort:</strong> ${data.meta.eligible_engineers} engineers with ≥${data.meta.min_merges_filter} merged PRs. ${esc(m.bot_exclusion)}.</p>
+        <p><strong>PR coverage:</strong> ${data.meta.prs_cached} / ${data.meta.prs_total} PRs fully enriched (files, reviews, commits).</p>
+        <ul>${Object.entries(m.metrics).map(([k,v]) => `<li><strong>${esc(k)}:</strong> ${esc(v)}</li>`).join('')}</ul>
+      `;
+    }
+
+    async function init() {
+      try {
+        const res = await fetch('metrics.json');
+        const data = await res.json();
+        document.getElementById('loading').classList.add('hidden');
+
+        const cov = document.getElementById('coverage');
+        const pct = data.meta.prs_total
+          ? Math.round((data.meta.prs_cached / data.meta.prs_total) * 100)
+          : 0;
+        const partial = data.meta.prs_cached < data.meta.prs_total;
+        cov.className = 'banner' + (partial ? ' warn' : '');
+        cov.textContent = partial
+          ? `Metrics based on ${data.meta.prs_cached} / ${data.meta.prs_total} merged PRs (${pct}% enriched). Re-run analyze after fetch completes for fuller results.`
+          : `Full coverage: ${data.meta.prs_total} merged PRs in window. Generated ${data.meta.generated_at}.`;
+
+        renderTop5(data);
+        renderMetrics(data);
+        renderMethodology(data);
+        document.getElementById('top5-section').classList.remove('hidden');
+        document.getElementById('method-section').classList.remove('hidden');
+        document.getElementById('metrics-section').classList.remove('hidden');
+      } catch (e) {
+        document.getElementById('loading').textContent = 'Failed to load metrics.json: ' + e.message;
+      }
+    }
+    init();
+  </script>
+</body>
+</html>
