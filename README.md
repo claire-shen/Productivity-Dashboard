@@ -1,22 +1,22 @@
 # PostHog Engineering Impact Dashboard
 
-Identifies the most impactful engineers on [PostHog/posthog](https://github.com/PostHog/posthog) over the last 90 days using GitHub API data—not vanity metrics like LOC or raw commit count.
+Identifies the most impactful engineers on [PostHog/posthog](https://github.com/PostHog/posthog) over the last 90 days using GitHub API data, not basic metrics like raw commit count.
 
 ## Approach
 
 **Composite score (70% contributor / 30% reviewer)** after min–max normalizing each metric across engineers with **≥3 merged PRs**. Bots (`[bot]`, `type: Bot`, denylist) are excluded from cohort and leaderboards.
 
 ### Contributor metrics
-- **PR influence** — merged PRs with fewer revision cycles (`CHANGES_REQUESTED` rounds)
-- **Cross-cutting** — distinct product areas touched (`frontend/`, `posthog/`, `rust/`, `products/`, etc.)
-- **Consistency** — steady weekly merge cadence vs. one-off spikes
-- **Issue resolution** — merged PRs with validated `closes`/`fixes #` linked to closed issues
-- **Test coverage** — merged PRs that include test file paths
+- **PR influence** : merged PRs with fewer revision cycles (`CHANGES_REQUESTED` rounds)
+- **Cross-cutting** : distinct product areas touched (`frontend/`, `posthog/`, `rust/`, `products/`, etc.)
+- **Consistency** : steady weekly merge cadence vs. one-off spikes
+- **Issue resolution** : merged PRs with validated `closes`/`fixes #` linked to closed issues
+- **Test coverage** : merged PRs that include test file paths
 
 ### Reviewer metrics
-- **Reviews followed by author updates** — proxy: reviewer activity then author commits on the PR
-- **Review responsiveness** — faster median time from PR open → first review
-- **Review diversity** — distinct PR authors reviewed
+- **Reviews followed by author updates** : proxy: reviewer activity then author commits on the PR
+- **Review responsiveness** : faster median time from PR open → first review
+- **Review diversity** : distinct PR authors reviewed
 
 ## Setup
 
